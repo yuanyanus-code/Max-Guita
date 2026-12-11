@@ -96,7 +96,7 @@ input[type=file]{position:absolute;width:1px;height:1px;opacity:0;pointer-events
       <div class="hd"><h2>My music</h2><span id="libNote" style="color:var(--mute);font-size:14px"></span></div>
       <div id="songs" style="display:grid;gap:10px"></div>
     </div>
-    <p class="tip" style="font-size:12px;margin-top:18px">Version 6 · Dec 11</p>
+    <p class="tip" style="font-size:12px;margin-top:18px">Version 7 · Dec 11</p>
     <p class="tip">New to a note? Open any piece and tap <b>Learn the notes</b> to see where to press and hear how it sounds.</p>
   </div>
 </section>
@@ -205,7 +205,7 @@ svg.neck{display:block;width:100%;max-width:560px;margin:0 auto;height:auto}
 .now .nk{background:var(--card);border-radius:14px;padding:6px 4px 2px}
 .now.pop{animation:pop .25s ease-out}@keyframes pop{from{transform:scale(.97)}to{transform:none}}
 .now{position:relative}
-.fb{position:absolute;right:12px;top:12px;border-radius:14px;padding:8px 12px;font:600 20px Fredoka,Nunito,sans-serif;display:flex;gap:6px;align-items:center;box-shadow:0 4px 0 rgba(0,0,0,.18);max-width:62%;text-align:right}
+.fb{position:absolute;right:16px;bottom:44px;z-index:2;border-radius:14px;padding:8px 12px;font:600 20px Fredoka,Nunito,sans-serif;display:flex;gap:6px;align-items:center;box-shadow:0 4px 0 rgba(0,0,0,.18);max-width:62%;text-align:right}
 .fb small{font:700 13px Nunito,sans-serif;display:block}
 .fb.ok{background:#e3f6ea;color:#16703c}.fb.meh{background:#fff1d6;color:#8a5200}.fb.bad{background:#fde4e4;color:#b02525}.fb.miss{background:#e9edf5;color:#4d5a75}
 .fb.show{animation:pop .3s ease-out}
@@ -242,7 +242,8 @@ svg.neck{display:block;width:100%;max-width:560px;margin:0 auto;height:auto}
         <div class="ctrls">
           <button class="b-sun" id="bListen"><svg class="ic"><use href="#i-spk"/></svg><span>Listen</span></button>
           <button class="b-blue" id="bAlong"><svg class="ic"><use href="#i-mic"/></svg><span>Play &amp; check</span></button>
-          <p class="wide" style="margin:-2px 0 0;font-size:13px;color:var(--mute);text-align:center">Play &amp; check listens through the microphone and marks each note as you play. <label id="bRec" style="color:var(--blue);font-weight:800;cursor:pointer;text-decoration:underline">Check a recording instead<input type="file" id="fRec" accept="audio/*,video/*"></label><input type="file" id="fRec2" hidden></p>
+          <button class="b-ink wide" id="bNote" style="min-height:58px;font-size:17px"><svg class="ic"><use href="#i-hand"/></svg><span>Note by note ✓✗ — no rush</span></button>
+          <p class="wide" style="margin:-2px 0 0;font-size:13px;color:var(--mute);text-align:center"><b>Note by note</b>: play each note at your own speed — I tell you right away if it’s right, and wait until it is. <b>Play &amp; check</b>: play with the beat and get marks. <label id="bRec" style="color:var(--blue);font-weight:800;cursor:pointer;text-decoration:underline">Check a recording instead<input type="file" id="fRec" accept="audio/*,video/*"></label><input type="file" id="fRec2" hidden></p>
           <button class="b-line wide" data-go="learn"><svg class="ic"><use href="#i-hand"/></svg>Learn the notes</button>
         </div>
         <div class="tempo"><span>Speed (beats a minute)</span><div class="tw"><button id="tDn" aria-label="Slower">−</button><b id="tVal">60</b><button id="tUp" aria-label="Faster">+</button></div></div>
@@ -565,7 +566,7 @@ function renderPractice(){
 function setBusy(k){busy=k;
   $('bListen').querySelector('span').textContent=k==='listen'?'Stop':'Listen';$('bListen').querySelector('use').setAttribute('href',k==='listen'?'#i-stop':'#i-spk');
   $('bAlong').querySelector('span').textContent=k==='along'?'Stop':'Play & check';$('bAlong').querySelector('use').setAttribute('href',k==='along'?'#i-stop':'#i-mic');
-  $('bListen').disabled=k==='along';$('bAlong').disabled=k==='listen'}
+  $('bNote').querySelector('span').textContent=k==='note'?'Stop':'Note by note ✓✗ — no rush';$('bNote').disabled=!!k&&k!=='note';$('bListen').disabled=k==='along'||k==='note';$('bAlong').disabled=k==='listen'||k==='note'}
 function follow(T,onEnd){const bt=60/tempo,svg=$('pStaff');let lastB=-1;
   const step=()=>{const p=(audio().currentTime-T)/bt;
     if(p<0){const c=Math.min(model.bpb,model.bpb-Math.ceil(-p)+1);say('Get ready… '+Math.max(1,c),'Counting in','#i-music');}
@@ -599,6 +600,7 @@ $('pStaff').addEventListener('click',async e=>{const g=e.target.closest('g.n');i
   say('This is '+n.name,howTo(n)+'. Tap Learn the notes for more.','#i-hand');document.getElementById('now').scrollIntoView({block:'nearest',behavior:'smooth'});
   const a=await ready();pluck(hz(n),a.currentTime+0.05,1.6)});
 $('bAlong').addEventListener('click',liveAlong);
+$('bNote').addEventListener('click',liveNotes);
 $('bAgain').addEventListener('click',()=>{go('practice');liveAlong()});
 $('tDn').addEventListener('click',()=>{if(busy)return;tempo=Math.max(40,tempo-5);$('tVal').textContent=tempo;try{localStorage.setItem('gp-tempo',tempo)}catch(e){}});
 $('tUp').addEventListener('click',()=>{if(busy)return;tempo=Math.min(140,tempo+5);$('tVal').textContent=tempo;try{localStorage.setItem('gp-tempo',tempo)}catch(e){}});
@@ -667,6 +669,47 @@ async function liveAlong(){
     setTimeout(()=>showResults({res,extra,grid:null}),700)}
   stopFn=()=>{finish(false);const old=ctx;ctx=null;try{old.close()}catch(e){}};
   follow(T,()=>{ended=true;stopFn=null;say('Checking the last note…','','#i-rec')});
+}
+
+
+/* ---------- note by note (instant right/wrong, no beat) ---------- */
+async function openMic(){
+  try{if(navigator.audioSession)navigator.audioSession.type='play-and-record'}catch(e){}
+  try{if(window._sil){window._sil.pause();window._sil.removeAttribute('src');window._sil.load()}}catch(e){}
+  let stream=null,why='';
+  try{if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia)throw {name:'NoAPI'};
+    stream=await Promise.race([navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false}}),new Promise((_,no)=>setTimeout(()=>no({name:'Timeout'}),15000))])}catch(e){stream=null;why=(e&&e.name)||'Error'}
+  if(!stream){const tips={NotAllowedError:'The microphone is blocked. In Safari tap aA → Website Settings → Microphone → Allow, then reload the page.',NotFoundError:'No microphone was found on this device.',NotReadableError:'Another app is using the microphone. Close it and try again.',NoAPI:'Open this page in Safari (not inside another app).',Timeout:'The microphone didn’t answer. Reload the page and try again.'};
+    say('I can’t use the microphone ('+why+')',tips[why]||'Reload the page and try again.','#i-x');return null}
+  if(ctx){const old=ctx;ctx=null;outCtx=null;try{await old.close()}catch(e){}}
+  const ac=await ready();if(ac.state!=='running'){stream.getTracks().forEach(t=>t.stop());return null}
+  const sr=ac.sampleRate,st=new Stream(sr),src=ac.createMediaStreamSource(stream),sp=ac.createScriptProcessor(2048,1,1),z=ac.createGain();z.gain.value=0;
+  const m={ac,st,onEvent:null,frames:0,maxLv:0};
+  sp.onaudioprocess=ev=>{const d=ev.inputBuffer.getChannelData(0);m.frames++;let q=0;for(let k=0;k<d.length;k+=4)q+=d[k]*d[k];const lv=Math.sqrt(q/(d.length/4));m.maxLv=Math.max(m.maxLv,lv);
+    $('hearL').style.width=Math.min(100,lv*700)+'%';for(const e of st.push(d)){$('hearN').textContent=NAMES[e.pc];if(m.onEvent)m.onEvent(e)}};
+  src.connect(sp);sp.connect(z).connect(ac.destination);$('hear').hidden=false;
+  m.close=()=>{try{sp.disconnect();src.disconnect()}catch(e){}stream.getTracks().forEach(t=>t.stop());$('hear').hidden=true};
+  setTimeout(()=>{if(m.closed)return;if(m.frames===0)say('The microphone isn’t sending sound','Tap Stop, reload the page, and try again. (no audio)','#i-x');else if(m.maxLv<0.0005)say('I can’t hear anything','Check nothing covers the microphone, then play a note. (silent)','#i-x')},3000);
+  return m}
+async function liveNotes(){
+  if(busy){stopAll();say('Stopped','Tap Note by note to start again.');return}
+  say('Turning on the microphone…','If asked, tap Allow.','#i-mic');
+  const m=await openMic();if(!m)return;
+  const ns=model.notes,svg=$('pStaff'),res=new Array(ns.length).fill(null),tries=new Array(ns.length).fill(0);let ci=0,lastT=-1;
+  drawStaff(svg,model);setBusy('note');
+  const show=()=>{ns.forEach((n,k)=>$(svg.id+'-n'+k)?.classList.toggle('now',k===ci));showNow(ci);const g=$(svg.id+'-n'+ci);if(g){const r=g.getBoundingClientRect();if(r.top<0||r.bottom>innerHeight)g.scrollIntoView({block:'center',behavior:'smooth'})}
+    say('Play '+ns[ci].name,howTo(ns[ci]),'#i-mic')};
+  show();
+  m.onEvent=e=>{if(ci>=ns.length||e.t-lastT<0.12)return;lastT=e.t;const n=ns[ci];tries[ci]++;
+    if(e.pc===n.pc){if(!res[ci])res[ci]={st:'ok'};markN(svg,ci,res[ci].st==='ok'?'ok':'meh',res[ci].st==='ok'?'✓':'fixed');feedback('ok','✓ '+n.name,tries[ci]>1?'You fixed it!':'Right!');
+      ci++;if(ci>=ns.length){finish();return}show()}
+    else{if(!res[ci])res[ci]={st:'bad',pc:e.pc,midi:e.midi};markN(svg,ci,'bad',NAMES[e.pc]);
+      feedback('bad','✗ '+NAMES[e.pc],'should be '+n.name);say('That was '+NAMES[e.pc]+' — play '+n.name,tip(n,e.pc),'#i-x');
+      const g=$(svg.id+'-n'+ci);if(g)g.classList.add('now')}};
+  function finish(){m.closed=true;m.close();setBusy(null);clearNow();stopFn=null;
+    const r={res:res.map(x=>x||{st:'miss'}),extra:0,grid:null};
+    setTimeout(()=>{showResults(r);const fixed=r.res.filter(x=>x.st==='bad').length;$('resBeat').textContent=fixed?`${fixed} note${fixed>1?'s':''} needed a second try`:'Every note right the first time!';$('resSub').textContent=cur.title+' · note by note'},500)}
+  stopFn=()=>{m.closed=true;m.onEvent=null;m.close();const old=ctx;ctx=null;try{old.close()}catch(e){}};
 }
 
 /* ---------- learn ---------- */
