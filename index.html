@@ -96,7 +96,7 @@ input[type=file]{position:absolute;width:1px;height:1px;opacity:0;pointer-events
       <div class="hd"><h2>My music</h2><span id="libNote" style="color:var(--mute);font-size:14px"></span></div>
       <div id="songs" style="display:grid;gap:10px"></div>
     </div>
-    <p class="tip" style="font-size:12px;margin-top:18px">Version 7 · Dec 11</p>
+    <p class="tip" style="font-size:12px;margin-top:18px">Version 8 · Dec 11</p>
     <p class="tip">New to a note? Open any piece and tap <b>Learn the notes</b> to see where to press and hear how it sounds.</p>
   </div>
 </section>
@@ -242,6 +242,7 @@ svg.neck{display:block;width:100%;max-width:560px;margin:0 auto;height:auto}
         <div class="ctrls">
           <button class="b-sun" id="bListen"><svg class="ic"><use href="#i-spk"/></svg><span>Listen</span></button>
           <button class="b-blue" id="bAlong"><svg class="ic"><use href="#i-mic"/></svg><span>Play &amp; check</span></button>
+          <button class="b-line wide" id="bTune" style="min-height:46px;font-size:15px"><svg class="ic"><use href="#i-spk"/></svg><span>Tune check — play the open 2nd string</span></button>
           <button class="b-ink wide" id="bNote" style="min-height:58px;font-size:17px"><svg class="ic"><use href="#i-hand"/></svg><span>Note by note ✓✗ — no rush</span></button>
           <p class="wide" style="margin:-2px 0 0;font-size:13px;color:var(--mute);text-align:center"><b>Note by note</b>: play each note at your own speed — I tell you right away if it’s right, and wait until it is. <b>Play &amp; check</b>: play with the beat and get marks. <label id="bRec" style="color:var(--blue);font-weight:800;cursor:pointer;text-decoration:underline">Check a recording instead<input type="file" id="fRec" accept="audio/*,video/*"></label><input type="file" id="fRec2" hidden></p>
           <button class="b-line wide" data-go="learn"><svg class="ic"><use href="#i-hand"/></svg>Learn the notes</button>
@@ -305,6 +306,18 @@ function yin(x,sr,minF,maxF){
   const a=c[best-1],b=c[best],g=c[best+1],den=a-2*b+g,sh=den?0.5*(a-g)/den:0;
   return{f:sr/(best+sh),q:1-b};
 }
+/* pitch handling: m = exact pitch (semitones), off = guitar/mic tuning offset */
+let TUNE=0,tuneLog=[];
+try{const t=+localStorage.getItem('gp-tune');if(isFinite(t)&&Math.abs(t)<3)TUNE=t}catch(e){}
+function learnTune(e,pc){if(e.m==null)return;const d=pcDist(e.m,pc);tuneLog.push(TUNE+d);if(tuneLog.length>12)tuneLog.shift();
+  if(tuneLog.length>=3){const b=[...tuneLog].sort((x,y)=>x-y),md=b[Math.floor(b.length/2)];TUNE=TUNE*0.5+md*0.5;try{localStorage.setItem('gp-tune',TUNE.toFixed(3))}catch(x){}}}
+function mkEvent(ms,t){if(ms.length<3)return null;ms.sort((a,b)=>a-b);const m=ms[Math.floor(ms.length/2)];
+  const agree=ms.filter(x=>Math.abs(x-m)<0.5).length/ms.length;if(agree<0.5)return null;
+  return evPc({t,m,agree,n:ms.length})}
+function evPc(e){const r=Math.round(e.m-TUNE);e.midi=r;e.pc=((r%12)+12)%12;return e}
+function pcDist(m,pc){let d=((m-TUNE-pc)%12+12)%12;if(d>6)d-=12;return d}
+function same(e,pc){return e.m!=null?Math.abs(pcDist(e.m,pc))<=0.7:e.pc===pc}
+function sure(e){return e.n>=4&&e.agree>=0.7}
 function rmsEnv(s,sr,hop){const n=Math.floor(s.length/hop),e=new Float32Array(n),w=hop*2;
   for(let i=0;i<n;i++){let a=0;const o=i*hop;for(let j=0;j<w&&o+j<s.length;j++)a+=s[o+j]*s[o+j];e[i]=Math.sqrt(a/w)}return e}
 function detectNotes(s,sr){
@@ -322,9 +335,7 @@ function detectNotes(s,sr){
     const t0=on[k]*hop+Math.round(sr*0.04),tEnd=Math.min(on[k]*hop+Math.round(sr*0.3),k+1<on.length?on[k+1]*hop-win:1e12,s.length-win);
     const ms=[];
     for(let p=t0;p<=tEnd;p+=Math.round(sr*0.015)){const r=yin(s.subarray(p,p+win),sr,75,900);if(r&&r.q>0.8)ms.push(69+12*Math.log2(r.f/440))}
-    if(ms.length<2)continue;
-    ms.sort((a,b)=>a-b);const m=ms[Math.floor(ms.length/2)],r=Math.round(m);
-    out.push({t:on[k]*hop/sr,midi:r,pc:((r%12)+12)%12});
+    const ev=mkEvent(ms,on[k]*hop/sr);if(ev)out.push(ev);
   }
   return out;
 }
@@ -333,7 +344,7 @@ function align(exp,det,timeCost){
   for(let i=0;i<=n;i++){D.push(new Float64Array(m+1));P.push(new Int8Array(m+1))}
   for(let i=1;i<=n;i++){D[i][0]=i;P[i][0]=1}for(let j=1;j<=m;j++){D[0][j]=j;P[0][j]=2}
   for(let i=1;i<=n;i++)for(let j=1;j<=m;j++){
-    const sub=D[i-1][j-1]+(exp[i-1].pc===det[j-1].pc?0:1)+(timeCost?timeCost(i-1,j-1):0),del=D[i-1][j]+1,ins=D[i][j-1]+1;
+    const sub=D[i-1][j-1]+(same(det[j-1],exp[i-1].pc)?0:(sure(det[j-1])?1:0.8))+(timeCost?timeCost(i-1,j-1):0),del=D[i-1][j]+1,ins=D[i][j-1]+1;
     if(sub<=del&&sub<=ins){D[i][j]=sub;P[i][j]=0}else if(del<=ins){D[i][j]=del;P[i][j]=1}else{D[i][j]=ins;P[i][j]=2}
   }
   const map=new Array(n).fill(-1);let i=n,j=m;
@@ -342,18 +353,18 @@ function align(exp,det,timeCost){
 }
 function median(a){const b=[...a].sort((x,y)=>x-y);return b.length?b[Math.floor(b.length/2)]:0}
 function fitGrid(exp,det,map){
-  const pr=[];map.forEach((j,i)=>{if(j>=0&&det[j].pc===exp[i].pc)pr.push([exp[i].pos,det[j].t])});
+  const pr=[];map.forEach((j,i)=>{if(j>=0&&same(det[j],exp[i].pc))pr.push([exp[i].pos,det[j].t])});
   if(pr.length<2)return null;
   let sx=0,sy=0,sxx=0,sxy=0;for(const[p,t]of pr){sx+=p;sy+=t;sxx+=p*p;sxy+=p*t}
   const n=pr.length,b=(n*sxy-sx*sy)/(n*sxx-sx*sx||1),a=(sy-b*sx)/n;
   if(!(b>0.12&&b<2.5))return null;return{a,b};
 }
-function grade(exp,det){
+function grade(exp,det){det.forEach(evPc);
   let map=align(exp,det);const g=fitGrid(exp,det,map);
   if(g)map=align(exp,det,(i,j)=>Math.min(0.9,Math.abs((det[j].t-(g.a+exp[i].pos*g.b))/g.b)*0.5));
   const g2=fitGrid(exp,det,map)||g,used=new Set();
   const res=exp.map((x,i)=>{const j=map[i];if(j<0)return{st:'miss'};used.add(j);const d=det[j];
-    if(d.pc!==x.pc)return{st:'bad',pc:d.pc,midi:d.midi};
+    if(!same(d,x.pc))return sure(d)?{st:'bad',pc:d.pc,midi:d.midi}:{st:'miss'};
     const dev=g2?(d.t-(g2.a+x.pos*g2.b))/g2.b:0;return{st:Math.abs(dev)<=0.3?'ok':'meh',dev}});
   return{res,extra:det.length-used.size,grid:g2};
 }
@@ -372,8 +383,7 @@ Stream.prototype.push=function(x){
   while(this.done<this.on.length){const k=this.done,st=this.on[k]*h,lim=st+Math.round(sr*0.3),nx=k+1<this.on.length?this.on[k+1]*h-win:1e12;
     const tEnd=Math.min(lim,nx);if(this.len<tEnd+win&&!(k+1<this.on.length))break;
     const ms=[];for(let p=st+Math.round(sr*0.04);p<=Math.min(tEnd,this.len-win);p+=Math.round(sr*0.015)){const r=yin(this.buf.subarray(p,p+win),sr,75,900);if(r&&r.q>0.8)ms.push(69+12*Math.log2(r.f/440))}
-    this.done++;if(ms.length<2)continue;ms.sort((a,b)=>a-b);const m=ms[Math.floor(ms.length/2)],r=Math.round(m);
-    const ev={t:st/sr,midi:r,pc:((r%12)+12)%12};this.events.push(ev);out.push(ev)}
+    this.done++;const ev=mkEvent(ms,st/sr);if(!ev)continue;this.events.push(ev);out.push(ev)}
   return out};
 /* ---------- music model ---------- */
 const LET='CDEFGAB',SEMI=[0,2,4,5,7,9,11],OPEN=[64,59,55,50,45,40],ORD=['1st','2nd','3rd','4th','5th','6th'],FNAME=['','pointer','middle','ring','pinky'];
@@ -389,7 +399,7 @@ function cleanSong(x){const bpb=Math.min(6,Math.max(2,Math.round(+x.beatsPerBar|
   const notes=(Array.isArray(x.notes)?x.notes:[]).slice(0,200).map(n=>{let len=+n.len;len=LENS.reduce((b,v)=>Math.abs(v-len)<Math.abs(b-len)?v:b,1);
     const p=String(n.p||'').trim();return{p:p==='rest'||!parseP(p)?'rest':p,len}}).filter((n,i,a)=>true);
   return{title:String(x.title||'New music').slice(0,60),bpb,notes}}
-if(typeof module!=='undefined')module.exports={Stream,detectNotes,grade,parseP,place,buildSong,cleanSong,NAMES};
+if(typeof module!=='undefined')module.exports={setTune:v=>{TUNE=v;tuneLog=[]},getTune:()=>TUNE,learnTune,same,sure,Stream,detectNotes,grade,parseP,place,buildSong,cleanSong,NAMES};
 </script>
 <script>
 if(typeof document!=='undefined'){
@@ -566,7 +576,7 @@ function renderPractice(){
 function setBusy(k){busy=k;
   $('bListen').querySelector('span').textContent=k==='listen'?'Stop':'Listen';$('bListen').querySelector('use').setAttribute('href',k==='listen'?'#i-stop':'#i-spk');
   $('bAlong').querySelector('span').textContent=k==='along'?'Stop':'Play & check';$('bAlong').querySelector('use').setAttribute('href',k==='along'?'#i-stop':'#i-mic');
-  $('bNote').querySelector('span').textContent=k==='note'?'Stop':'Note by note ✓✗ — no rush';$('bNote').disabled=!!k&&k!=='note';$('bListen').disabled=k==='along'||k==='note';$('bAlong').disabled=k==='listen'||k==='note'}
+  $('bNote').querySelector('span').textContent=k==='note'?'Stop':'Note by note ✓✗ — no rush';$('bNote').disabled=!!k&&k!=='note';$('bTune').querySelector('span').textContent=k==='tune'?'Stop':'Tune check — play the open 2nd string';$('bTune').disabled=!!k&&k!=='tune';$('bListen').disabled=k==='along'||k==='note'||k==='tune';$('bAlong').disabled=k==='listen'||k==='note'||k==='tune'}
 function follow(T,onEnd){const bt=60/tempo,svg=$('pStaff');let lastB=-1;
   const step=()=>{const p=(audio().currentTime-T)/bt;
     if(p<0){const c=Math.min(model.bpb,model.bpb-Math.ceil(-p)+1);say('Get ready… '+Math.max(1,c),'Counting in','#i-music');}
@@ -601,6 +611,22 @@ $('pStaff').addEventListener('click',async e=>{const g=e.target.closest('g.n');i
   const a=await ready();pluck(hz(n),a.currentTime+0.05,1.6)});
 $('bAlong').addEventListener('click',liveAlong);
 $('bNote').addEventListener('click',liveNotes);
+$('bTune').addEventListener('click',tuneCheck);
+async function tuneCheck(){
+  if(busy){stopAll();say('Stopped','');return}
+  say('Turning on the microphone…','If asked, tap Allow.','#i-mic');
+  const m=await openMic();if(!m)return;setBusy('tune');
+  say('Play the open 2nd string (B)','No fingers — just pick it 3 times, letting it ring.','#i-spk');
+  const got=[];let done=false;
+  const end=(msg,sub,ic)=>{if(done)return;done=true;m.closed=true;m.close();setBusy(null);stopFn=null;say(msg,sub,ic)};
+  m.onEvent=e=>{let d=((e.m-11)%12+12)%12;if(d>6)d-=12;if(Math.abs(d)>2.2||!sure(e))return;got.push(d);
+    say('Heard it '+got.length+' of 3…','Keep picking the open 2nd string.','#i-spk');
+    if(got.length>=3){const med=median(got);TUNE=med;tuneLog=[];try{localStorage.setItem('gp-tune',TUNE.toFixed(3))}catch(x){}
+      const c=Math.round(med*100);
+      end(Math.abs(c)<15?'Your guitar is in tune':'Done — I’ll allow for your tuning',Math.abs(c)<15?'Now try Note by note.':`Your B string sounds ${Math.abs(c)} cents ${c<0?'low (flat)':'high (sharp)'}. I’ll adjust for it. Tuning the guitar will make it sound better too.`,'#i-chk')}};
+  stopFn=()=>end('Stopped','');
+  setTimeout(()=>{if(!done&&got.length<3)end('I didn’t hear the open 2nd string clearly','Hold the guitar close, pick the 2nd string with no fingers, and try again.','#i-x')},20000);
+}
 $('bAgain').addEventListener('click',()=>{go('practice');liveAlong()});
 $('tDn').addEventListener('click',()=>{if(busy)return;tempo=Math.max(40,tempo-5);$('tVal').textContent=tempo;try{localStorage.setItem('gp-tempo',tempo)}catch(e){}});
 $('tUp').addEventListener('click',()=>{if(busy)return;tempo=Math.min(140,tempo+5);$('tVal').textContent=tempo;try{localStorage.setItem('gp-tempo',tempo)}catch(e){}});
@@ -643,11 +669,11 @@ async function liveAlong(){
       const lo=te-Math.min(0.45*bt,pg*0.5),hi=te+Math.min(0.5*bt,ng*0.55);
       if(now<hi+lat+0.42)break;
       let best=null,bs=1e9;
-      for(let k=0;k<st.events.length;k++){if(used.has(k))continue;const e=st.events[k],t=e.t-lat;if(t<lo||t>hi)continue;const sc=Math.abs(t-te)+(e.pc===n.pc?0:10);if(sc<bs){bs=sc;best=k}}
+      for(let k=0;k<st.events.length;k++){if(used.has(k))continue;const e=st.events[k],t=e.t-lat;if(t<lo||t>hi)continue;if(!same(e,n.pc)&&!sure(e))continue;const sc=Math.abs(t-te)+(same(e,n.pc)?0:10);if(sc<bs){bs=sc;best=k}}
       let r;
       if(best===null)r={st:'miss'};
       else{used.add(best);const e=st.events[best],dev=(e.t-lat-te)/bt;
-        if(e.pc===n.pc){r={st:Math.abs(dev)<=0.3?'ok':'meh',dev};devs.push(e.t-te);const md=median(devs);lat=Math.max(-0.05,Math.min(0.35,md))}
+        if(same(e,n.pc)){learnTune(e,n.pc);r={st:Math.abs(dev)<=0.3?'ok':'meh',dev};devs.push(e.t-te);const md=median(devs);lat=Math.max(-0.05,Math.min(0.35,md))}
         else r={st:'bad',pc:e.pc,midi:e.midi}}
       res[gi]=r;
       markN(svg,gi,r.st,r.st==='ok'?'✓':r.st==='meh'?(r.dev<0?'early':'late'):r.st==='bad'?NAMES[r.pc]:'?');
@@ -695,14 +721,16 @@ async function liveNotes(){
   if(busy){stopAll();say('Stopped','Tap Note by note to start again.');return}
   say('Turning on the microphone…','If asked, tap Allow.','#i-mic');
   const m=await openMic();if(!m)return;
-  const ns=model.notes,svg=$('pStaff'),res=new Array(ns.length).fill(null),tries=new Array(ns.length).fill(0);let ci=0,lastT=-1;
+  const ns=model.notes,svg=$('pStaff'),res=new Array(ns.length).fill(null),tries=new Array(ns.length).fill(0);let ci=0,lastT=-1,lastOk=-9;
   drawStaff(svg,model);setBusy('note');
   const show=()=>{ns.forEach((n,k)=>$(svg.id+'-n'+k)?.classList.toggle('now',k===ci));showNow(ci);const g=$(svg.id+'-n'+ci);if(g){const r=g.getBoundingClientRect();if(r.top<0||r.bottom>innerHeight)g.scrollIntoView({block:'center',behavior:'smooth'})}
     say('Play '+ns[ci].name,howTo(ns[ci]),'#i-mic')};
   show();
   m.onEvent=e=>{if(ci>=ns.length||e.t-lastT<0.12)return;lastT=e.t;const n=ns[ci];tries[ci]++;
-    if(e.pc===n.pc){if(!res[ci])res[ci]={st:'ok'};markN(svg,ci,res[ci].st==='ok'?'ok':'meh',res[ci].st==='ok'?'✓':'fixed');feedback('ok','✓ '+n.name,tries[ci]>1?'You fixed it!':'Right!');
+    if(same(e,n.pc)){learnTune(e,n.pc);lastOk=e.t;if(!res[ci])res[ci]={st:'ok'};markN(svg,ci,res[ci].st==='ok'?'ok':'meh',res[ci].st==='ok'?'✓':'fixed');feedback('ok','✓ '+n.name,tries[ci]>1?'You fixed it!':'Right!');
       ci++;if(ci>=ns.length){finish();return}show()}
+    else if(!sure(e)){return}
+    else if(ci>0&&same(e,ns[ci-1].pc)&&e.t-lastOk<4){return}
     else{if(!res[ci])res[ci]={st:'bad',pc:e.pc,midi:e.midi};markN(svg,ci,'bad',NAMES[e.pc]);
       feedback('bad','✗ '+NAMES[e.pc],'should be '+n.name);say('That was '+NAMES[e.pc]+' — play '+n.name,tip(n,e.pc),'#i-x');
       const g=$(svg.id+'-n'+ci);if(g)g.classList.add('now')}};
