@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sound and microphone test</title>
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0e1730);--ink:light-dark(#13213f,#eef2fb);--soft:light-dark(#eef2fa,#1a2a55);--blue:#2d62d8}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.5 system-ui,-apple-system,sans-serif;padding:20px max(16px,4vw) 40px;max-width:640px;margin:auto}
+h1{font-size:28px;margin:0 0 6px}
+p{margin:4px 0 14px;opacity:.8}
+button{display:block;width:100%;min-height:58px;margin:10px 0;border:0;border-radius:16px;font:700 18px system-ui,sans-serif;background:var(--blue);color:#fff;cursor:pointer}
+button.alt{background:#ffc83d;color:#13213f}
+.meter{height:22px;border-radius:11px;background:var(--soft);overflow:hidden;margin:12px 0}
+.meter i{display:block;height:100%;width:0;background:#1f9d55;transition:width .08s}
+.note{font:700 54px system-ui,sans-serif;text-align:center;min-height:64px}
+ol{padding-left:22px;margin:10px 0}
+li{margin:6px 0}
+.ok{color:#1f8a4c}.bad{color:#c92f2f}
+.box{background:var(--soft);border-radius:16px;padding:12px 16px;margin-top:14px}
+</style>
+</head>
+<body>
+<h1>Sound and microphone test</h1>
+<p>Tap the buttons in order. Then take a screenshot of this page and send it to Claude.</p>
+<button class="alt" id="b1">1 · Test sound (you should hear a guitar note)</button>
+<button id="b2">2 · Test microphone (then play a note)</button>
+<div class="meter"><i id="lv"></i></div>
+<div class="note" id="nt">–</div>
+<div class="box"><b>What happened</b><ol id="log"></ol></div>
+<script>
+{
+const log=(t,ok)=>{const li=document.createElement('li');li.textContent=t;if(ok!==undefined)li.className=ok?'ok':'bad';document.getElementById('log').appendChild(li)};
+const NAMES=['C','C#','D','D#','E','F','F#','G','G#','A','A#','B'];
+log('Page version: test 1');
+log('Secure page: '+(window.isSecureContext?'yes':'NO'),!!window.isSecureContext);
+log('Opened as Home Screen app: '+((navigator.standalone||matchMedia('(display-mode: standalone)').matches)?'yes':'no'));
+log('Microphone feature available: '+(navigator.mediaDevices&&navigator.mediaDevices.getUserMedia?'yes':'NO'),!!(navigator.mediaDevices&&navigator.mediaDevices.getUserMedia));
+let ctx=null;
+function makeCtx(){const C=window.AudioContext||window.webkitAudioContext;return new C()}
+function pluck(a,f){const sr=a.sampleRate,len=sr*2,b=a.createBuffer(1,len,sr),y=b.getChannelData(0),N=Math.round(sr/f);
+  for(let i=0;i<N;i++)y[i]=Math.random()*2-1;for(let i=N+1;i<len;i++)y[i]=0.996*0.5*(y[i-N]+y[i-N-1]);
+  const s=a.createBufferSource(),g=a.createGain();g.gain.value=1.5;s.buffer=b;s.connect(g).connect(a.destination);s.start()}
+document.getElementById('b1').addEventListener('click',async()=>{
+  try{if(navigator.audioSession){navigator.audioSession.type='playback';log('Audio mode set to playback')}}catch(e){log('Audio mode: '+e.name)}
+  try{ctx=ctx||makeCtx();await ctx.resume();log('Sound system: '+ctx.state,ctx.state==='running');pluck(ctx,246.94);log('Played a B note. Did you hear it? If not: turn off silent mode and turn the volume up.')}
+  catch(e){log('Sound error: '+e.name+' '+e.message,false)}
+});
+document.getElementById('b2').addEventListener('click',async()=>{
+  try{if(navigator.audioSession){navigator.audioSession.type='play-and-record';log('Audio mode set to play-and-record')}}catch(e){log('Audio mode: '+e.name)}
+  let stream;
+  try{log('Asking for the microphone…');stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false}});
+    const tr=stream.getAudioTracks()[0];log('Microphone on: '+(tr?tr.label||'yes':'no track')+' · '+(tr?tr.readyState:''),!!tr)}
+  catch(e){log('Microphone error: '+e.name+' — '+e.message,false);return}
+  try{if(ctx){await ctx.close();ctx=null}ctx=makeCtx();await ctx.resume();log('Sound system: '+ctx.state+' at '+ctx.sampleRate+' Hz',ctx.state==='running')}
+  catch(e){log('Sound system error: '+e.name,false);return}
+  const src=ctx.createMediaStreamSource(stream),an=ctx.createAnalyser();an.fftSize=2048;src.connect(an);
+  const buf=new Float32Array(an.fftSize);let peak=0,heard=false,t0=performance.now(),reported=false;
+  function yin(x,sr){const W=x.length/2,tMax=Math.floor(sr/75),tMin=Math.floor(sr/900),d=new Float32Array(tMax+2);
+    for(let t=1;t<=tMax+1;t++){let s=0;for(let j=0;j<W;j++){const v=x[j]-x[j+t];s+=v*v}d[t]=s}
+    let run=0;const c=new Float32Array(tMax+2);c[0]=1;for(let t=1;t<=tMax+1;t++){run+=d[t];c[t]=run?d[t]*t/run:1}
+    for(let t=tMin;t<=tMax;t++){if(c[t]<0.18){while(t+1<=tMax&&c[t+1]<c[t])t++;return sr/t}}return 0}
+  (function loop(){an.getFloatTimeDomainData(buf);let q=0;for(const v of buf)q+=v*v;const r=Math.sqrt(q/buf.length);peak=Math.max(peak,r);
+    document.getElementById('lv').style.width=Math.min(100,r*700)+'%';
+    if(r>0.01){const f=yin(buf,ctx.sampleRate);if(f){const m=Math.round(69+12*Math.log2(f/440));document.getElementById('nt').textContent=NAMES[(m%12+12)%12];if(!heard){heard=true;log('Heard a note: '+NAMES[(m%12+12)%12],true)}}}
+    if(!reported&&performance.now()-t0>6000){reported=true;log('Loudest sound in 6 seconds: '+peak.toFixed(4)+(peak<0.0005?' — the microphone is silent':' — the microphone works'),peak>=0.0005)}
+    requestAnimationFrame(loop)})();
+  log('Listening… play a note on the guitar now.');
+});
+}
+</script>
+</body>
+</html>
