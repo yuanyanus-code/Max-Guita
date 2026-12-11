@@ -528,8 +528,8 @@ let ctx=null,unlocked=false,outN=null,outCtx=null;const bufs={};
 function silentWav(){const n=800,b=new Uint8Array(44+n*2),v=new DataView(b.buffer),w=(o,t)=>{for(let i=0;i<t.length;i++)b[o+i]=t.charCodeAt(i)};
   w(0,'RIFF');v.setUint32(4,36+n*2,true);w(8,'WAVEfmt ');v.setUint32(16,16,true);v.setUint16(20,1,true);v.setUint16(22,1,true);v.setUint32(24,8000,true);v.setUint32(28,16000,true);v.setUint16(32,2,true);v.setUint16(34,16,true);w(36,'data');v.setUint32(40,n*2,true);
   let s='';for(const x of b)s+=String.fromCharCode(x);return 'data:audio/wav;base64,'+btoa(s)}
-function unlock(){if(unlocked)return;unlocked=true;try{if(navigator.audioSession)navigator.audioSession.type='playback'}catch(e){}
-  try{const el=document.createElement('audio');el.src=silentWav();el.setAttribute('playsinline','');el.loop=true;el.volume=0.01;const pr=el.play();if(pr&&pr.catch)pr.catch(()=>{})}catch(e){}}
+function unlock(){if(unlocked)return;unlocked=true;try{if(navigator.audioSession&&navigator.audioSession.type!=='play-and-record')navigator.audioSession.type='playback'}catch(e){}
+  try{const el=document.createElement('audio');window._sil=el;el.src=silentWav();el.setAttribute('playsinline','');el.loop=true;el.volume=0.01;const pr=el.play();if(pr&&pr.catch)pr.catch(()=>{})}catch(e){}}
 function audio(){unlock();if(!ctx){const C=window.AudioContext||window.webkitAudioContext;ctx=new C()}if(ctx.state!=='running')ctx.resume().catch(()=>{});return ctx}
 async function ready(){const a=audio();if(a.state!=='running'){try{await Promise.race([a.resume(),new Promise(r=>setTimeout(r,800))])}catch(e){}}
   if(a.state!=='running')say('Sound is blocked','Tap again. On iPad or iPhone, turn off silent mode and turn the volume up.');return a}
@@ -609,13 +609,17 @@ let fbT=0;
 function feedback(cls,big,small){const f=$('fb');f.className='fb '+cls+' show';f.hidden=false;f.innerHTML=`<span>${esc(big)}${small?`<small>${esc(small)}</small>`:''}</span>`;void f.offsetWidth;clearTimeout(fbT);fbT=setTimeout(()=>{f.hidden=true},1600)}
 async function liveAlong(){
   if(busy){stopAll();say('Stopped','Tap Play & check to try again.');return}
-  const a=await ready();if(a.state!=='running')return;
   say('Turning on the microphone…','If asked, tap Allow.','#i-rec');
-  let stream=null;
-  try{if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia)throw 0;
-    stream=await Promise.race([navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false}}),new Promise((_,no)=>setTimeout(()=>no(0),15000))])}catch(e){stream=null}
-  if(!stream){say('I can’t use the microphone','Allow the microphone for this site (Safari: aA → Website Settings → Microphone → Allow), then try again.','#i-x');return}
-  const ac=audio(),sr=ac.sampleRate,st=new Stream(sr),src=ac.createMediaStreamSource(stream),sp=ac.createScriptProcessor(2048,1,1),z=ac.createGain();z.gain.value=0;
+  try{if(navigator.audioSession)navigator.audioSession.type='play-and-record'}catch(e){}
+  try{if(window._sil){window._sil.pause();window._sil.removeAttribute('src');window._sil.load()}}catch(e){}
+  let stream=null,why='';
+  try{if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia)throw {name:'NoAPI'};
+    stream=await Promise.race([navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false}}),new Promise((_,no)=>setTimeout(()=>no({name:'Timeout'}),15000))])}catch(e){stream=null;why=(e&&e.name)||'Error'}
+  if(!stream){
+    const tips={NotAllowedError:'The microphone is blocked. In Safari tap aA → Website Settings → Microphone → Allow, then reload the page.',NotFoundError:'No microphone was found on this device.',NotReadableError:'Another app is using the microphone. Close it and try again.',NoAPI:'This browser can’t use the microphone here. Open the link in Safari (not inside another app).',Timeout:'The microphone didn’t answer. Reload the page and try again.'};
+    say('I can’t use the microphone ('+why+')',tips[why]||'Reload the page and try again.','#i-x');return}
+  const a=await ready();if(a.state!=='running'){stream.getTracks().forEach(t=>t.stop());return}
+  const ac=a,sr=ac.sampleRate,st=new Stream(sr),src=ac.createMediaStreamSource(stream),sp=ac.createScriptProcessor(2048,1,1),z=ac.createGain();z.gain.value=0;
   let recStart=null;
   sp.onaudioprocess=ev=>{const d=ev.inputBuffer.getChannelData(0);if(recStart===null)recStart=ac.currentTime-d.length/sr;
     let q=0;for(let k=0;k<d.length;k+=4)q+=d[k]*d[k];$('hearL').style.width=Math.min(100,Math.sqrt(q/(d.length/4))*700)+'%';
