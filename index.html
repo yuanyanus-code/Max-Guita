@@ -82,10 +82,11 @@ input[type=file]{position:absolute;width:1px;height:1px;opacity:0;pointer-events
     <div class="hi">Hi there!</div>
     <h1>What are we playing today?</h1>
     <div class="add">
-      <div class="top"><div class="badge"><svg class="ic"><use href="#i-music"/></svg></div>
-        <div><h2>Add new music</h2><p>Send a photo of the book page to Claude in chat and it will be added here. Or type the notes in yourself.</p></div></div>
+      <div class="top"><div class="badge"><svg class="ic"><use href="#i-cam"/></svg></div>
+        <div><h2>Add new music</h2><p>Take a photo of the book page. Claude reads the notes, then tap <b>Open in practice app</b> to bring them here.</p></div></div>
       <div class="row" style="grid-template-columns:minmax(0,1fr)">
-        <button class="b-blue" id="bNew"><svg class="ic"><use href="#i-music"/></svg>Type in notes</button>
+        <a class="btn b-blue" href="https://claude.ai/artifact/HEBcaP9g8VTvJgYNhYaB5Q"><svg class="ic"><use href="#i-cam"/></svg>Take a photo</a>
+        <button class="b-line" id="bNew" style="min-height:44px;font-size:14px">or type the notes in</button>
       </div>
     </div>
   </div></div>
@@ -94,7 +95,7 @@ input[type=file]{position:absolute;width:1px;height:1px;opacity:0;pointer-events
       <div class="hd"><h2>My music</h2><span id="libNote" style="color:var(--mute);font-size:14px"></span></div>
       <div id="songs" style="display:grid;gap:10px"></div>
     </div>
-    <p class="tip" style="font-size:12px;margin-top:18px">Version 4 · Dec 11</p>
+    <p class="tip" style="font-size:12px;margin-top:18px">Version 5 · Dec 11</p>
     <p class="tip">New to a note? Open any piece and tap <b>Learn the notes</b> to see where to press and hear how it sounds.</p>
   </div>
 </section>
@@ -745,7 +746,19 @@ function showResults(r){
   fixData.forEach((c,k)=>{neck($('fyou'+k),c.pl,{color:'var(--bad)'});neck($('fok'+k),c.n)});
   $('resTips').innerHTML=[...tips.entries()].filter(([k])=>!(k.startsWith('b')&&fixData.length)).map(([,v])=>v).map(t=>`<li>${esc(t)}</li>`).join('')||'<li>Nothing to fix — well done!</li>';
 }
-renderHome();
+/* ---------- import from the photo reader (#add=) ---------- */
+function importHash(){const h=location.hash;if(!h.startsWith('#add='))return false;
+  try{const b=h.slice(5).replace(/-/g,'+').replace(/_/g,'/');const o=JSON.parse(decodeURIComponent(escape(atob(b+'==='.slice((b.length+3)%4)))));
+    const notes=String(o.n||'').split(' ').filter(Boolean).map(x=>{const i=x.indexOf('.');return{p:x.slice(0,i),len:+x.slice(i+1)}});
+    const c=cleanSong({title:o.t,beatsPerBar:o.b,notes:notes.map(n=>({p:n.p,len:n.len}))});
+    history.replaceState(null,'',location.pathname+location.search);
+    if(!c.notes.some(n=>n.p!=='rest'))return false;
+    const key=JSON.stringify(c.notes),dup=songs.find(x=>x.title===c.title&&JSON.stringify(x.notes)===key);
+    const song=dup||{id:'s'+Date.now().toString(36),title:c.title,bpb:c.bpb,notes:c.notes,created:Date.now()};
+    if(!dup){songs=[song,...songs];try{localStorage.setItem('gp-songs',JSON.stringify(songs))}catch(e){}}
+    cur=song;go('practice');say('Added: '+song.title,'Tap Listen, then Play & check.','#i-chk');return true}catch(e){history.replaceState(null,'',location.pathname);return false}}
+if(!importHash())renderHome();
+addEventListener('hashchange',importHash);
 }
 </script>
 </body>
