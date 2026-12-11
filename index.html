@@ -94,6 +94,7 @@ input[type=file]{position:absolute;width:1px;height:1px;opacity:0;pointer-events
       <div class="hd"><h2>My music</h2><span id="libNote" style="color:var(--mute);font-size:14px"></span></div>
       <div id="songs" style="display:grid;gap:10px"></div>
     </div>
+    <p class="tip" style="font-size:12px;margin-top:18px">Version 4 · Dec 11</p>
     <p class="tip">New to a note? Open any piece and tap <b>Learn the notes</b> to see where to press and hear how it sounds.</p>
   </div>
 </section>
@@ -618,11 +619,12 @@ async function liveAlong(){
   if(!stream){
     const tips={NotAllowedError:'The microphone is blocked. In Safari tap aA → Website Settings → Microphone → Allow, then reload the page.',NotFoundError:'No microphone was found on this device.',NotReadableError:'Another app is using the microphone. Close it and try again.',NoAPI:'This browser can’t use the microphone here. Open the link in Safari (not inside another app).',Timeout:'The microphone didn’t answer. Reload the page and try again.'};
     say('I can’t use the microphone ('+why+')',tips[why]||'Reload the page and try again.','#i-x');return}
+  if(ctx){const old=ctx;ctx=null;outCtx=null;try{await old.close()}catch(e){}}
   const a=await ready();if(a.state!=='running'){stream.getTracks().forEach(t=>t.stop());return}
   const ac=a,sr=ac.sampleRate,st=new Stream(sr),src=ac.createMediaStreamSource(stream),sp=ac.createScriptProcessor(2048,1,1),z=ac.createGain();z.gain.value=0;
-  let recStart=null;
-  sp.onaudioprocess=ev=>{const d=ev.inputBuffer.getChannelData(0);if(recStart===null)recStart=ac.currentTime-d.length/sr;
-    let q=0;for(let k=0;k<d.length;k+=4)q+=d[k]*d[k];$('hearL').style.width=Math.min(100,Math.sqrt(q/(d.length/4))*700)+'%';
+  let recStart=null,frames=0,maxLv=0;
+  sp.onaudioprocess=ev=>{const d=ev.inputBuffer.getChannelData(0);frames++;if(recStart===null)recStart=ac.currentTime-d.length/sr;
+    let q=0;for(let k=0;k<d.length;k+=4)q+=d[k]*d[k];maxLv=Math.max(maxLv,Math.sqrt(q/(d.length/4)));$('hearL').style.width=Math.min(100,Math.sqrt(q/(d.length/4))*700)+'%';
     for(const e of st.push(d))$('hearN').textContent=NAMES[e.pc]};
   src.connect(sp);sp.connect(z).connect(ac.destination);
   drawStaff($('pStaff'),model);$('hear').hidden=false;
@@ -653,6 +655,8 @@ async function liveAlong(){
     if(ended&&!finished&&(gi>=ns.length||ac.currentTime-recStart>T0Final()+2))finish(true)}
   const T0Final=()=>T-recStart+model.total*bt;
   let tick=setInterval(gradeNext,60);
+  setTimeout(()=>{if(finished)return;if(frames===0)say('The microphone isn’t sending sound','Tap Stop, reload the page, and try again. (no audio)','#i-x');
+    else if(maxLv<0.0005)say('I can’t hear anything','Check nothing is covering the microphone, then play a note. (silent)','#i-x')},2500);
   function cleanup(){clearInterval(tick);try{sp.disconnect();src.disconnect()}catch(e){}stream.getTracks().forEach(t=>t.stop());$('hear').hidden=true}
   function finish(show){if(finished)return;finished=true;cleanup();setBusy(null);clearNow();
     if(!show)return;
