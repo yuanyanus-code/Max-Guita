@@ -96,7 +96,7 @@ input[type=file]{position:absolute;width:1px;height:1px;opacity:0;pointer-events
       <div class="hd"><h2>My music</h2><span id="libNote" style="color:var(--mute);font-size:14px"></span></div>
       <div id="songs" style="display:grid;gap:10px"></div>
     </div>
-    <p class="tip" style="font-size:12px;margin-top:18px">Version 8 · Dec 11</p>
+    <p class="tip" style="font-size:12px;margin-top:18px">Version 9 · Dec 11</p>
     <p class="tip">New to a note? Open any piece and tap <b>Learn the notes</b> to see where to press and hear how it sounds.</p>
   </div>
 </section>
@@ -640,61 +640,47 @@ let fbT=0;
 function feedback(cls,big,small){const f=$('fb');f.className='fb '+cls+' show';f.hidden=false;f.innerHTML=`<span>${esc(big)}${small?`<small>${esc(small)}</small>`:''}</span>`;void f.offsetWidth;clearTimeout(fbT);fbT=setTimeout(()=>{f.hidden=true},1600)}
 async function liveAlong(){
   if(busy){stopAll();say('Stopped','Tap Play & check to try again.');return}
-  say('Turning on the microphone…','If asked, tap Allow.','#i-rec');
-  try{if(navigator.audioSession)navigator.audioSession.type='play-and-record'}catch(e){}
-  try{if(window._sil){window._sil.pause();window._sil.removeAttribute('src');window._sil.load()}}catch(e){}
-  let stream=null,why='';
-  try{if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia)throw {name:'NoAPI'};
-    stream=await Promise.race([navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false}}),new Promise((_,no)=>setTimeout(()=>no({name:'Timeout'}),15000))])}catch(e){stream=null;why=(e&&e.name)||'Error'}
-  if(!stream){
-    const tips={NotAllowedError:'The microphone is blocked. In Safari tap aA → Website Settings → Microphone → Allow, then reload the page.',NotFoundError:'No microphone was found on this device.',NotReadableError:'Another app is using the microphone. Close it and try again.',NoAPI:'This browser can’t use the microphone here. Open the link in Safari (not inside another app).',Timeout:'The microphone didn’t answer. Reload the page and try again.'};
-    say('I can’t use the microphone ('+why+')',tips[why]||'Reload the page and try again.','#i-x');return}
-  if(ctx){const old=ctx;ctx=null;outCtx=null;try{await old.close()}catch(e){}}
-  const a=await ready();if(a.state!=='running'){stream.getTracks().forEach(t=>t.stop());return}
-  const ac=a,sr=ac.sampleRate,st=new Stream(sr),src=ac.createMediaStreamSource(stream),sp=ac.createScriptProcessor(2048,1,1),z=ac.createGain();z.gain.value=0;
-  let recStart=null,frames=0,maxLv=0;
-  sp.onaudioprocess=ev=>{const d=ev.inputBuffer.getChannelData(0);frames++;if(recStart===null)recStart=ac.currentTime-d.length/sr;
-    let q=0;for(let k=0;k<d.length;k+=4)q+=d[k]*d[k];maxLv=Math.max(maxLv,Math.sqrt(q/(d.length/4)));$('hearL').style.width=Math.min(100,Math.sqrt(q/(d.length/4))*700)+'%';
-    for(const e of st.push(d))$('hearN').textContent=NAMES[e.pc]};
-  src.connect(sp);sp.connect(z).connect(ac.destination);
-  drawStaff($('pStaff'),model);$('hear').hidden=false;
-  const bt=60/tempo,T=ac.currentTime+0.6+model.bpb*bt;
+  say('Turning on the microphone…','If asked, tap Allow.','#i-mic');
+  const m=await openMic();if(!m)return;
+  const ac=m.ac,svg=$('pStaff'),ns=model.notes,bt=60/tempo;
+  drawStaff(svg,model);
+  // the stream's clock starts with the first audio block; line it up with the audio clock
+  let recStart=null;const t0=ac.currentTime;
+  const T=ac.currentTime+0.6+model.bpb*bt;
   for(let k=0;k<model.bpb;k++)click(T-(model.bpb-k)*bt,k===0);
   setBusy('along');showNow(0);
-  const ns=model.notes,res=new Array(ns.length).fill(null),used=new Set(),devs=[];let lat=0.08,gi=0,ended=false,finished=false;
-  const svg=$('pStaff');
-  function gradeNext(){
-    if(recStart===null)return;const now=ac.currentTime-recStart,T0=T-recStart;
-    while(gi<ns.length){const n=ns[gi],te=T0+n.pos*bt,pg=gi>0?(n.pos-ns[gi-1].pos)*bt:bt,ng=gi+1<ns.length?(ns[gi+1].pos-n.pos)*bt:n.len*bt;
-      const lo=te-Math.min(0.45*bt,pg*0.5),hi=te+Math.min(0.5*bt,ng*0.55);
-      if(now<hi+lat+0.42)break;
-      let best=null,bs=1e9;
-      for(let k=0;k<st.events.length;k++){if(used.has(k))continue;const e=st.events[k],t=e.t-lat;if(t<lo||t>hi)continue;if(!same(e,n.pc)&&!sure(e))continue;const sc=Math.abs(t-te)+(same(e,n.pc)?0:10);if(sc<bs){bs=sc;best=k}}
-      let r;
-      if(best===null)r={st:'miss'};
-      else{used.add(best);const e=st.events[best],dev=(e.t-lat-te)/bt;
-        if(same(e,n.pc)){learnTune(e,n.pc);r={st:Math.abs(dev)<=0.3?'ok':'meh',dev};devs.push(e.t-te);const md=median(devs);lat=Math.max(-0.05,Math.min(0.35,md))}
-        else r={st:'bad',pc:e.pc,midi:e.midi}}
-      res[gi]=r;
-      markN(svg,gi,r.st,r.st==='ok'?'✓':r.st==='meh'?(r.dev<0?'early':'late'):r.st==='bad'?NAMES[r.pc]:'?');
-      if(r.st==='ok')feedback('ok','✓ '+n.name,'Right!');
-      else if(r.st==='meh')feedback('meh','✓ '+n.name,r.dev<0?'a bit early':'a bit late');
-      else if(r.st==='bad')feedback('bad','✗ '+NAMES[r.pc],'should be '+n.name+(n.fret===0?' (open)':' · fret '+n.fret));
-      else feedback('miss','? '+n.name,'I didn’t hear it');
-      gi++}
-    if(ended&&!finished&&(gi>=ns.length||ac.currentTime-recStart>T0Final()+2))finish(true)}
-  const T0Final=()=>T-recStart+model.total*bt;
-  let tick=setInterval(gradeNext,60);
-  setTimeout(()=>{if(finished)return;if(frames===0)say('The microphone isn’t sending sound','Tap Stop, reload the page, and try again. (no audio)','#i-x');
-    else if(maxLv<0.0005)say('I can’t hear anything','Check nothing is covering the microphone, then play a note. (silent)','#i-x')},2500);
-  function cleanup(){clearInterval(tick);try{sp.disconnect();src.disconnect()}catch(e){}stream.getTracks().forEach(t=>t.stop());$('hear').hidden=true}
-  function finish(show){if(finished)return;finished=true;cleanup();setBusy(null);clearNow();
+  const lo=Math.min(...ns.map(n=>n.midiW-12))-7,hi=Math.max(...ns.map(n=>n.midiW-12))+7;
+  const res=new Array(ns.length).fill(null);let ci=0,lat=0.1,devs=[],extra=0,lastOk=-9,lastWrong=-1,lastWrongT=-9,finished=false;
+  const te=i=>(T-recStart)+ns[i].pos*bt;
+  function accept(i,e,fixed){learnTune(e,ns[i].pc);lastOk=e.t;
+    const dev=(e.t-lat-te(i))/bt;devs.push(e.t-te(i));if(devs.length>=2)lat=Math.max(-0.05,Math.min(0.3,median(devs)));
+    const onBeat=Math.abs(dev)<=0.35&&!fixed;res[i]={st:onBeat?'ok':'meh',dev:fixed?0:dev,fixed};
+    markN(svg,i,onBeat?'ok':'meh',fixed?'fixed':onBeat?'✓':(dev<0?'early':'late'));
+    feedback(onBeat?'ok':'meh','✓ '+ns[i].name,fixed?'fixed it!':onBeat?'Right!':(dev<0?'right note · a bit early':'right note · a bit late'))}
+  m.onEvent=e=>{
+    if(recStart===null)return;const now=e.t;
+    if(now<(T-recStart)-0.6*bt)return;                    // count-in
+    // the right note just after a wrong one: count it as fixed
+    if(lastWrong>=0&&same(e,ns[lastWrong].pc)&&now-lastWrongT<0.7*bt&&(ci>=ns.length||now-lat<te(ci)-0.3*bt)){accept(lastWrong,e,true);lastWrong=-1;return}
+    if(ci>=ns.length){if(sure(e))extra++;return}
+    if(same(e,ns[ci].pc)){accept(ci,e,false);ci++;lastWrong=-1;return}
+    // he skipped a note or two: find the next matching note close in time
+    for(let k=ci+1;k<Math.min(ns.length,ci+4);k++){
+      if(same(e,ns[k].pc)&&Math.abs(now-lat-te(k))<1.6*bt&&Math.abs(now-lat-te(k))<Math.abs(now-lat-te(ci))){
+        for(let q=ci;q<k;q++){res[q]={st:'miss'};markN(svg,q,'miss','?')}ci=k;accept(ci,e,false);ci++;lastWrong=-1;return}}
+    if(!sure(e)||e.m-TUNE<lo||e.m-TUNE>hi)return;            // unclear sound
+    if(ci>0&&same(e,ns[ci-1].pc)&&now-lastOk<4)return;       // last note still ringing
+    res[ci]={st:'bad',pc:e.pc,midi:e.midi};markN(svg,ci,'bad',NAMES[e.pc]);
+    feedback('bad','✗ '+NAMES[e.pc],'should be '+ns[ci].name+(ns[ci].fret===0?' (open)':' · fret '+ns[ci].fret));
+    lastWrong=ci;lastWrongT=now;ci++};
+  // recStart: first audio block time. openMic's processor is already running, so estimate from the stream length
+  const sync=setInterval(()=>{if(recStart===null&&m.st.len>0)recStart=ac.currentTime-m.st.len/ac.sampleRate},20);
+  function finish(show){if(finished)return;finished=true;clearInterval(sync);m.closed=true;m.onEvent=null;m.close();setBusy(null);clearNow();
     if(!show)return;
-    for(let k=0;k<ns.length;k++)if(!res[k])res[k]={st:'miss'};
-    const T0=T-recStart,extra=st.events.filter((e,k)=>!used.has(k)&&e.t>T0-0.3*bt&&e.t<T0+model.total*bt).length;
-    setTimeout(()=>showResults({res,extra,grid:null}),700)}
+    for(let k=0;k<ns.length;k++)if(!res[k]){res[k]={st:'miss'};markN(svg,k,'miss','?')}
+    setTimeout(()=>showResults({res,extra,grid:null}),600)}
   stopFn=()=>{finish(false);const old=ctx;ctx=null;try{old.close()}catch(e){}};
-  follow(T,()=>{ended=true;stopFn=null;say('Checking the last note…','','#i-rec')});
+  follow(T,()=>{say('Finish playing — I’m still listening…','','#i-mic');const t1=Date.now();const w=setInterval(()=>{if(finished){clearInterval(w);return}if(ci>=ns.length&&Date.now()-t1>400||Date.now()-t1>Math.max(4000,4*bt*1000)){clearInterval(w);stopFn=null;finish(true)}},100)});
 }
 
 
@@ -787,7 +773,7 @@ $('fixCards').addEventListener('click',async e=>{const b=e.target.closest('[data
 $('resChips').addEventListener('click',e=>{const c=e.target.closest('.rc.bad');if(!c)return;const f=document.querySelector('.fc');if(f)f.scrollIntoView({behavior:'smooth',block:'center'})});
 function showResults(r){
   const ns=model.notes;let right=0,onb=0;const tips=new Map();
-  r.res.forEach((x,i)=>{if(x.st==='ok'){right++;onb++}else if(x.st==='meh'){right++;tips.set(x.dev<0?'early':'late',x.dev<0?'Some notes came early — wait for the count before you pick.':'Some notes came late — get your finger ready before the count.')}
+  r.res.forEach((x,i)=>{if(x.st==='ok'){right++;onb++}else if(x.st==='meh'){right++;if(!x.fixed)tips.set(x.dev<0?'early':'late',x.dev<0?'Rhythm: some right notes came early — wait for the count before you pick.':'Rhythm: some right notes came late — get your finger ready before the count.')}
     else if(x.st==='bad')tips.set('b'+i,`Note ${i+1} should be ${ns[i].name}, I heard ${NAMES[x.pc]}. `+tip(ns[i],x.pc));
     else tips.set('miss','Some notes were missed — pick every note, even when the same note repeats.')});
   const tot=ns.length,stars=right===tot&&onb===tot?3:right>=tot*0.8?2:right>=tot*0.5?1:0;
@@ -800,23 +786,24 @@ function showResults(r){
   $('ring').innerHTML=`<circle cx="60" cy="60" r="50" fill="none" stroke="var(--soft)" stroke-width="14"/><circle cx="60" cy="60" r="50" fill="none" stroke="var(--ok)" stroke-width="14" stroke-linecap="round" stroke-dasharray="${(C*fr).toFixed(1)} ${C}" transform="rotate(-90 60 60)"/><text x="60" y="64" text-anchor="middle" font-family="Fredoka,Nunito,sans-serif" font-size="28" font-weight="600" fill="var(--ink)">${right}/${tot}</text><text x="60" y="84" text-anchor="middle" font-family="Nunito,sans-serif" font-size="12" font-weight="700" fill="var(--mute)">notes right</text>`;
   $('ring').setAttribute('aria-label',`${right} of ${tot} notes right`);
   $('resStars').innerHTML=[0,1,2].map(k=>`<svg class="ic ${k<stars?'':'off'}" style="width:28px;height:28px"><use href="#i-star"/></svg>`).join('');
-  $('resBeat').textContent=right?`${onb} of ${right} on the beat`:'';
+  $('resBeat').textContent=right?`Rhythm: ${onb} of ${right} right notes on the beat`:'';
   $('resSub').textContent=`${cur.title}`+(r.grid?` · you played at about ${Math.round(60/r.grid.b)} beats a minute`:'');
   const svg=$('resStaff');drawStaff(svg,model,{state:r.res});
   r.res.forEach((x,i)=>markN(svg,i,x.st,x.st==='ok'?'✓':x.st==='meh'?(x.dev<0?'early':'late'):x.st==='bad'?NAMES[x.pc]:'?'));
-  $('resChips').innerHTML=r.res.map((x,i)=>`<span class="rc ${x.st}">${i+1}. ${esc(ns[i].name)}${x.st==='bad'?' → '+NAMES[x.pc]:x.st==='meh'?(x.dev<0?' early':' late'):x.st==='miss'?' missed':' ✓'}</span>`).join('');
+  $('resChips').innerHTML=r.res.map((x,i)=>`<span class="rc ${x.st}">${i+1}. ${esc(ns[i].name)}${x.st==='bad'?' → '+NAMES[x.pc]:x.st==='meh'?(x.fixed?' ✓ fixed':x.dev<0?' ✓ early':' ✓ late'):x.st==='miss'?' missed':' ✓'}</span>`).join('');
   const bads=r.res.map((x,i)=>({x,i})).filter(o=>o.x.st==='bad'),seenK=new Set(),cards=[];
   for(const {x,i} of bads){const n=ns[i],k=n.name+'>'+x.pc;if(seenK.has(k))continue;seenK.add(k);
     const open=((OPEN[n.str]%12)+12)%12,pf=(x.pc-open+12)%12;
-    const pl=pf<=5?{str:n.str,fret:pf,midiW:OPEN[n.str]+pf+12}:Object.assign(place(x.midi+12),{midiW:x.midi+12});
+    let pl=null;if(pf<=5)pl={str:n.str,fret:pf,midiW:OPEN[n.str]+pf+12};else{for(const sd of [1,-1,2,-2,3,-3]){const sx=n.str+sd;if(sx<0||sx>5)continue;const f=(x.pc-OPEN[sx]%12+24)%12;if(f<=5){pl={str:sx,fret:f,midiW:OPEN[sx]+f+12};break}}}
+    if(!pl)pl={str:n.str,fret:0,midiW:OPEN[n.str]+12,none:true};
     cards.push({i,n,pl,pc:x.pc,count:bads.filter(o=>ns[o.i].name===n.name&&o.x.pc===x.pc).length})}
   fixData=cards.slice(0,4);
   $('fixCards').innerHTML=fixData.map((c,k)=>`<div class="fc" id="fc${k}"><h3>Note ${c.i+1}${c.count>1?` (and ${c.count-1} more)`:''}: should be ${esc(c.n.name)}</h3>
-    <div class="two"><div class="side"><div class="lab" style="color:var(--bad)"><svg class="ic" style="width:18px;height:18px"><use href="#i-x"/></svg>You played ${NAMES[c.pc]} — ${c.pl.fret===0?'open '+ORD[c.pl.str]+' string':ORD[c.pl.str]+' string, fret '+c.pl.fret}</div><svg class="neck" id="fyou${k}" viewBox="0 0 360 170"></svg><button class="b-line" data-hear="you" data-k="${k}"><svg class="ic"><use href="#i-spk"/></svg>Hear what you played</button></div>
+    <div class="two"><div class="side"><div class="lab" style="color:var(--bad)"><svg class="ic" style="width:18px;height:18px"><use href="#i-x"/></svg>You played ${NAMES[c.pc]}${c.pl.none?'':' — '+(c.pl.fret===0?'open '+ORD[c.pl.str]+' string':ORD[c.pl.str]+' string, fret '+c.pl.fret)}</div><svg class="neck" id="fyou${k}" viewBox="0 0 360 170"></svg><button class="b-line" data-hear="you" data-k="${k}"><svg class="ic"><use href="#i-spk"/></svg>Hear what you played</button></div>
     <div class="side"><div class="lab" style="color:var(--ok)"><svg class="ic" style="width:18px;height:18px"><use href="#i-chk"/></svg>Correct: ${esc(c.n.name)} — ${esc(howTo(c.n))}</div><svg class="neck" id="fok${k}" viewBox="0 0 360 170"></svg><button class="b-sun" data-hear="ok" data-k="${k}"><svg class="ic"><use href="#i-spk"/></svg>Hear the right note</button></div></div>
     <p style="margin:8px 0 0;font-size:15px">${esc(tip(c.n,c.pc))}</p></div>`).join('');
-  fixData.forEach((c,k)=>{neck($('fyou'+k),c.pl,{color:'var(--bad)'});neck($('fok'+k),c.n)});
-  $('resTips').innerHTML=[...tips.entries()].filter(([k])=>!(k.startsWith('b')&&fixData.length)).map(([,v])=>v).map(t=>`<li>${esc(t)}</li>`).join('')||'<li>Nothing to fix — well done!</li>';
+  fixData.forEach((c,k)=>{neck($('fyou'+k),c.pl.none?null:c.pl,{color:'var(--bad)'});neck($('fok'+k),c.n)});
+  $('resTips').innerHTML=[...tips.entries()].filter(([k])=>!(k.startsWith('b')&&fixData.length)).map(([,v])=>v).map(t=>`<li>${esc(t)}</li>`).join('')||(fixData.length?'<li>Practise the note in the card above slowly, then try again.</li>':'<li>Nothing to fix — well done!</li>');
 }
 /* ---------- import from the photo reader (#add=) ---------- */
 function importHash(){const h=location.hash;if(!h.startsWith('#add='))return false;
